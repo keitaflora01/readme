@@ -1,15 +1,15 @@
 # GitHub at a glance — keitaflora01
 
-*As of 27 Nov 2026. Updated daily by [`.github/workflows/stats.yml`](.github/workflows/stats.yml).*
+*As of 28 Nov 2026. Updated daily by [`.github/workflows/stats.yml`](.github/workflows/stats.yml).*
 
 | Metric | Value |
 |:--|--:|
-| Total commits | 146 |
+| Total commits | 151 |
 | Total repositories | 11 |
 
 ## Definitions
 
-- **Total commits**: every commit GitHub counts as a contribution since the account was created (2025-05-12), in any repository (the account's own and other people's). Private repositories are included when the workflow runs with the `PROFILE_TOKEN` secret.
+- **Total commits**: commits authored by the account (account created 2025-05-12). Public activity only: add the `PROFILE_TOKEN` secret to scan private repositories and all branches.
 - **Total repositories**: public repositories owned by the account, forks excluded.
 
 ## Repositories
