@@ -4,15 +4,15 @@
 
 | Metric | Value |
 |:--|--:|
-| Total commits | 649 |
-| Total repositories | 11 |
+| Total commits | 666 |
+| Total repositories | 20 |
 
 ## Definitions
 
-- **Total commits**: commits authored by the account (account created 2025-05-12). Public activity only: add the `PROFILE_TOKEN` secret to scan private repositories and all branches.
-- **Total repositories**: public repositories owned by the account, forks excluded.
+- **Total commits**: commits authored by the account (account created 2025-05-12). All branches of every accessible repository (own and others, public and private) are scanned, without counting the same commit twice.
+- **Total repositories**: repositories owned by the account, forks excluded (public and private).
 
-## Repositories
+## Public repositories
 
 | Repository | Created |
 |:--|:--|
