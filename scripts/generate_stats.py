@@ -10,7 +10,8 @@ Definitions
     every branch of every repository the account can access is scanned (own, collaborator, organisation,
     private, forks) and commits are de-duplicated by SHA. Public commit search is added to that set.
     The GitHub contributions total is used instead when it is higher (e.g. access since removed).
-  - Total repositories: public repositories owned by the account, forks excluded.
+  - Total repositories: repositories owned by the account, forks excluded. Public and private with a
+    personal token, public only otherwise. Private repository names are never published.
 """
 import datetime as dt
 import html
@@ -24,7 +25,7 @@ import urllib.request
 USER = os.environ.get("GH_USER", "keitaflora01")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "stats")
-HAS_PROFILE_TOKEN = os.environ.get("HAS_PROFILE_TOKEN") == "true"
+HAS_PROFILE_TOKEN = False  # set by detect_personal_token()
 FONT = "'Segoe UI',-apple-system,BlinkMacSystemFont,'Helvetica Neue',Arial,sans-serif"
 
 THEMES = {
@@ -42,6 +43,40 @@ def api(path):
         req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def detect_personal_token():
+    """True if the token is the account's own classic token with the `repo` scope.
+
+    No token or the default Actions token: False. A personal token that cannot read private
+    repositories is an error, so that incomplete figures are never presented as complete.
+    """
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        return False
+    req = urllib.request.Request("https://api.github.com/user", headers={
+        "User-Agent": "profile-stats-generator", "Authorization": f"Bearer {token.strip()}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            login = json.loads(r.read().decode("utf-8"))["login"]
+            scopes = {s.strip() for s in (r.headers.get("X-OAuth-Scopes") or "").split(",") if s.strip()}
+    except urllib.error.HTTPError as e:
+        if e.code == 403:  # the default Actions token cannot call /user
+            return False
+        raise
+    if login.lower() != USER.lower():
+        raise RuntimeError("PROFILE_TOKEN belongs to another account")
+    if "repo" not in scopes:
+        raise RuntimeError("PROFILE_TOKEN must be a classic token with the 'repo' scope")
+    print(f"Personal token OK, scopes: {', '.join(sorted(scopes))}")
+    return True
+
+
+def count_owned_repos():
+    """(public, private) repositories owned by the token's account, forks excluded."""
+    owned = [r for r in paginate("/user/repos?affiliation=owner&visibility=all") if not r["fork"]]
+    private = sum(1 for r in owned if r["private"])
+    return len(owned) - private, private
 
 
 def get_repos():
@@ -103,9 +138,11 @@ def scan_accessible_repos():
 
     Never print repository or branch names here: the Actions logs of a public repository are public.
     """
-    shas, skipped = set(), 0
+    shas, skipped, scanned_private, scanned = set(), 0, 0, 0
     for repo in paginate("/user/repos?affiliation=owner,collaborator,organization_member"):
         base = f"/repos/{repo['full_name']}"
+        scanned += 1
+        scanned_private += bool(repo.get("private"))
         try:
             for branch in paginate(f"{base}/branches"):
                 query = urllib.parse.urlencode({"sha": branch["commit"]["sha"], "author": USER})
@@ -115,6 +152,7 @@ def scan_accessible_repos():
             if e.code not in (404, 409, 451):
                 raise RuntimeError(f"HTTP {e.code} while scanning a repository") from None
             skipped += 1
+    print(f"Accessible repositories: {scanned}, including {scanned_private} private")
     print(f"Scan done: {len(shas)} unique commits, {skipped} repositories empty or unavailable")
     return shas
 
@@ -152,7 +190,7 @@ def summary_svg(commits, repos, asof, t, since):
     w, h = 1000, 250
     tw, th, ty = (w - 72 - 24) / 2, 150, 72
     border = f'<rect x=".5" y=".5" width="{w-1}" height="{h-1}" rx="16" fill="none" stroke="{t["border"]}"/>' if t["border"] else ""
-    label = f"As of {asof}: {commits} total commits since {since} and {repos} public repositories (forks excluded)."
+    label = f"As of {asof}: {commits} total commits since {since} and {repos} repositories (forks excluded)."
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="{html.escape(label)}">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{t["bg0"]}"/><stop offset="1" stop-color="{t["bg1"]}"/></linearGradient>
 <clipPath id="c"><rect width="{w}" height="{h}" rx="16"/></clipPath></defs>
@@ -161,13 +199,20 @@ def summary_svg(commits, repos, asof, t, since):
 <text x="36" y="44" font-size="12" font-weight="700" letter-spacing="2" fill="{t["accent"]}">GITHUB AT A GLANCE</text>
 <text x="{w-36}" y="44" text-anchor="end" font-size="12.5" fill="{t["muted"]}">As of {asof}</text>
 {tile(36, ty, tw, th, t, COMMIT_ICON, commits, "Total commits", ("all repositories · since " if HAS_PROFILE_TOKEN else "public activity · since ") + dt.date.fromisoformat(since).strftime("%b %Y"))}
-{tile(36 + tw + 24, ty, tw, th, t, REPO_ICON, repos, "Total repositories", "public · forks excluded")}
+{tile(36 + tw + 24, ty, tw, th, t, REPO_ICON, repos, "Total repositories", ("public + private" if HAS_PROFILE_TOKEN else "public") + " · forks excluded")}
 {border}
 </svg>'''
 
 
 def main():
-    repos = get_repos()
+    global HAS_PROFILE_TOKEN
+    HAS_PROFILE_TOKEN = detect_personal_token()
+    repos = get_repos()  # public only: the only names listed in STATS.md
+    repo_total = len(repos)
+    if HAS_PROFILE_TOKEN:
+        public, private = count_owned_repos()
+        repo_total = public + private
+        print(f"Owned repositories: {public} public + {private} private")
     contributions, since = get_commit_total()
     shas = search_public_commits()
     if HAS_PROFILE_TOKEN:
@@ -180,22 +225,23 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for theme, suffix in (("dark", ""), ("light", "-light")):
         with open(os.path.join(OUT, f"summary{suffix}.svg"), "w", encoding="utf-8") as f:
-            f.write(summary_svg(commits, len(repos), asof, THEMES[theme], since))
+            f.write(summary_svg(commits, repo_total, asof, THEMES[theme], since))
     lines = [f"# GitHub at a glance — {USER}", "", f"*As of {asof}. Updated daily by "
              "[`.github/workflows/stats.yml`](.github/workflows/stats.yml).*", "",
-             "| Metric | Value |", "|:--|--:|", f"| Total commits | {commits:,} |", f"| Total repositories | {len(repos)} |", "",
+             "| Metric | Value |", "|:--|--:|", f"| Total commits | {commits:,} |", f"| Total repositories | {repo_total} |", "",
              "## Definitions", "",
              f"- **Total commits**: commits authored by the account (account created {since}). "
              + ("All branches of every accessible repository (own and others, public and private) are scanned, "
                 "without counting the same commit twice." if HAS_PROFILE_TOKEN else
                 "Public activity only: add the `PROFILE_TOKEN` secret to scan private repositories and all branches."),
-             "- **Total repositories**: public repositories owned by the account, forks excluded.", "",
-             "## Repositories", "", "| Repository | Created |", "|:--|:--|"]
+             "- **Total repositories**: repositories owned by the account, forks excluded ("
+             + ("public and private" if HAS_PROFILE_TOKEN else "public only") + ").", "",
+             "## Public repositories", "", "| Repository | Created |", "|:--|:--|"]
     lines += [f"| [{r['name']}]({r['html_url']}) | {r['created_at'][:10]} |"
               for r in sorted(repos, key=lambda r: r["created_at"], reverse=True)]
     with open(os.path.join(ROOT, "STATS.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    print(f"OK: {commits} commits, {len(repos)} repositories")
+    print(f"OK: {commits} commits, {repo_total} repositories")
 
 
 if __name__ == "__main__":
@@ -204,3 +250,4 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
+        
