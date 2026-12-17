@@ -1,11 +1,11 @@
 # GitHub at a glance — keitaflora01
 
-*As of 15 Dec 2026. Updated daily by [`.github/workflows/stats.yml`](.github/workflows/stats.yml).*
+*As of 17 Dec 2026. Updated daily by [`.github/workflows/stats.yml`](.github/workflows/stats.yml).*
 
 | Metric | Value |
 |:--|--:|
-| Total commits | 680 |
-| Total repositories | 21 |
+| Total commits | 681 |
+| Total repositories | 22 |
 
 ## Definitions
 
@@ -16,6 +16,7 @@
 
 | Repository | Created |
 |:--|:--|
+| [ForYou](https://github.com/keitaflora01/ForYou) | 2026-12-16 |
 | [test_app](https://github.com/keitaflora01/test_app) | 2026-11-28 |
 | [Supermaket](https://github.com/keitaflora01/Supermaket) | 2026-03-27 |
 | [Projet_ATS](https://github.com/keitaflora01/Projet_ATS) | 2025-12-15 |
